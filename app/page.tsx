@@ -68,6 +68,7 @@ function Shell() {
       <div className="mt-auto pt-4 border-t border-line text-xs text-muted space-y-1.5">
         <div className="flex items-center gap-1.5"><span className={`w-2 h-2 rounded-full ${s.settings.demoMode ? "bg-amber-400" : "bg-emerald-400"}`} /> Automation: {s.settings.demoMode ? "Demo mode" : "Live"}</div>
         <div>LinkedIn {s.settings.linkedinConnected ? "connected" : "offline"} · Gmail {s.settings.gmailConnected ? "connected" : "offline"}</div>
+        <div className="text-accent/80 font-medium">v1.1 · Pipeline redesign</div>
       </div>
     </aside>
 
