@@ -49,7 +49,7 @@ export async function POST(req: Request) {
   const prompt = promptFor(d);
   const attempts: { name: string; run: () => Promise<string | null> }[] = [
     { name: "Gemini", run: () => tryGemini(prompt) },
-    { name: "Groq", run: () => tryOpenAiCompat("https://api.groq.com/openai/v1/chat/completions", process.env.GROQ_API_KEY, process.env.GROQ_MODEL || "llama-3.3-70b-versatile", prompt, "groq") },
+    { name: "Groq", run: () => tryOpenAiCompat("https://api.groq.com/openai/v1/chat/completions", process.env.GROQ_API_KEY, process.env.GROQ_MODEL || "openai/gpt-oss-120b", prompt, "groq") },
     { name: "OpenRouter", run: () => tryOpenAiCompat("https://openrouter.ai/api/v1/chat/completions", process.env.OPENROUTER_API_KEY, process.env.OPENROUTER_MODEL || "meta-llama/llama-3.3-70b-instruct:free", prompt, "openrouter") },
   ];
   if (d.provider) attempts.sort((a, b) => (a.name === d.provider ? -1 : b.name === d.provider ? 1 : 0));
