@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env*.local
+*.log
+automation/session.json
+scratch/
+.vercel
+.env*
+!.env.example
+supabase/.temp/
+.vercel/

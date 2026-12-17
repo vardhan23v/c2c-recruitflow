@@ -1,0 +1,226 @@
+// C2C RecruitFlow — PostgreSQL schema (Prisma)
+// Production persistence. The demo UI runs on a local store when DATABASE_URL
+// is absent (see README). Field names for Recruiter/Outreach mirror the
+// recruiters.csv and email_sent_history.csv schemas in the spec PDF.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CandidateStatus {
+  Active
+  Paused
+  Placed
+}
+enum RecruiterStatus {
+  Pending
+  Sent
+  Failed
+  MismatchedRole
+  Replied
+}
+enum ReviewStatus {
+  PendingReview
+  Approved
+  Rejected
+}
+enum OutreachStatus {
+  Sent
+  Failed
+  Test
+}
+enum SendMode {
+  Test
+  Live
+}
+enum ContractType {
+  C2C
+  W2
+  FullTime
+  Contract
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  passwordHash String?
+  createdAt    DateTime @default(now())
+  auditLogs    AuditLog[]
+}
+
+model Candidate {
+  id              String          @id @default(cuid())
+  fullName        String
+  email           String
+  phone           String?
+  linkedin        String?
+  location        String?
+  relocation      String?
+  workAuth        String?
+  availability    String?
+  yearsExperience String?
+  primaryTech     String?
+  secondaryTechs  String[]
+  targetRoles     String[]
+  status          CandidateStatus @default(Active)
+  resumes         Resume[]
+  outreach        Outreach[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+model Resume {
+  id           String   @id @default(cuid())
+  candidateId  String
+  candidate    Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  fileName     String
+  storagePath  String
+  isCustomized Boolean  @default(false)
+  forPostId    String?
+  createdAt    DateTime @default(now())
+}
+
+model JobPost {
+  id              String       @id @default(cuid())
+  recruiterName   String?
+  recruiterProfile String?
+  recruiterEmail  String?
+  company         String?
+  jobTitle        String
+  description     String
+  technologies    String[]
+  contractType    ContractType @default(C2C)
+  location        String?
+  city            String?
+  state           String?
+  country         String       @default("United States")
+  postUrl         String       @unique
+  publishedAt     DateTime?
+  discoveredAt    DateTime     @default(now())
+  source          String       @default("LinkedIn")
+  recruiters      Recruiter[]
+  createdAt       DateTime     @default(now())
+}
+
+model Recruiter {
+  id               String          @id @default(cuid())
+  // recruiters.csv fields
+  recruiterName    String          @map("recruiter_name")
+  recruiterEmail   String          @map("recruiter_email")
+  role             String
+  postUrl          String          @map("post_url")
+  jobDescription   String          @map("job_description")
+  emailSentStatus  RecruiterStatus @default(Pending) @map("email_sent_status")
+  timestamp        DateTime        @default(now())
+  // extended
+  linkedinProfile  String?
+  company          String?
+  location         String?
+  emailValid       Boolean         @default(false)
+  matchedCandidateId String?
+  relevanceScore   Int?
+  reviewStatus     ReviewStatus    @default(PendingReview)
+  postId           String?
+  post             JobPost?        @relation(fields: [postId], references: [id])
+  outreach         Outreach[]
+  createdAt        DateTime        @default(now())
+
+  @@unique([recruiterEmail, postUrl])
+  @@map("recruiters")
+}
+
+model Campaign {
+  id        String    @id @default(cuid())
+  name      String
+  mode      SendMode  @default(Test)
+  dailyLimit Int      @default(25)
+  outreach  Outreach[]
+  createdAt DateTime  @default(now())
+}
+
+model Outreach {
+  id              String         @id @default(cuid())
+  // email_sent_history.csv fields
+  recruiterName   String         @map("recruiter_name")
+  recruiterEmail  String         @map("recruiter_email")
+  role            String
+  postUrl         String         @map("post_url")
+  candidateId     String?
+  candidate       Candidate?     @relation(fields: [candidateId], references: [id])
+  candidateName   String         @map("candidate")
+  emailSentStatus OutreachStatus @map("email_sent_status")
+  timestamp       DateTime       @default(now())
+  subject         String?
+  messageId       String?        @map("message_id")
+  followupCount   Int            @default(0) @map("followup_count")
+  lastFollowupAt  DateTime?      @map("last_followup_at")
+  replied         Boolean        @default(false)
+  // extended
+  mode            SendMode       @default(Test)
+  body            String?
+  recruiterId     String?
+  recruiter       Recruiter?     @relation(fields: [recruiterId], references: [id])
+  campaignId      String?
+  campaign        Campaign?      @relation(fields: [campaignId], references: [id])
+  thread          EmailThread?
+  followUps       FollowUp[]
+  replies         EmailReply[]
+
+  @@unique([recruiterEmail, candidateId])
+  @@map("email_sent_history")
+}
+
+model EmailThread {
+  id            String   @id @default(cuid())
+  outreachId    String   @unique
+  outreach      Outreach @relation(fields: [outreachId], references: [id], onDelete: Cascade)
+  messageId     String
+  inReplyTo     String?
+  references    String[]
+  subject       String?
+}
+
+model FollowUp {
+  id         String   @id @default(cuid())
+  outreachId String
+  outreach   Outreach @relation(fields: [outreachId], references: [id], onDelete: Cascade)
+  sentAt     DateTime @default(now())
+  subject    String?
+  body       String?
+}
+
+model EmailReply {
+  id          String    @id @default(cuid())
+  outreachId  String?
+  outreach    Outreach? @relation(fields: [outreachId], references: [id])
+  fromEmail   String
+  subject     String?
+  snippet     String?
+  receivedAt  DateTime  @default(now())
+  matched     Boolean   @default(false)
+}
+
+model AutomationRun {
+  id        String   @id @default(cuid())
+  kind      String
+  status    String
+  detail    String?
+  startedAt DateTime @default(now())
+  endedAt   DateTime?
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  entity    String?
+  entityId  String?
+  createdAt DateTime @default(now())
+}
