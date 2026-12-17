@@ -18,7 +18,9 @@ export function ResumeCustomization() {
   const run = async () => {
     if (!cand || !post) return; setBusy(true);
     try {
-      const res = await fetch("/api/ai/customize", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ candidateName: cand.name, resumeText: cand.resumeText, jobDescription: post.description, jobTitle: post.jobTitle }) });
+      const providerPref = ["Gemini", "Groq", "OpenRouter"].includes(s.settings.aiProvider) ? s.settings.aiProvider : undefined;
+      const res = await fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ candidateName: cand.name, resumeText: cand.resumeText, jobDescription: post.description, jobTitle: post.jobTitle, provider: providerPref }) });
+      if (!res.ok) throw new Error(`AI route ${res.status}`);
       const data = await res.json();
       if (data?.customized) { setResult({ customized: data.customized, rewrittenSummary: data.rewrittenSummary ?? "", keywords: data.keywords ?? jdKeywords(post.description), matched: data.matched ?? [], provider: data.provider ?? "API" }); }
       else setResult(customizeResume(cand, post));
@@ -32,7 +34,7 @@ export function ResumeCustomization() {
     else { setResult(null); s.setToast("Customization rejected — original retained"); }
   };
   return <div>
-    <SectionTitle title="Resume Customization" sub="AI rewrites emphasis only — it never invents experience, skills or history. Original formatting is preserved in the live DOCX pipeline; demo shows text-level tailoring." action={<ModeTag live={!!result?.provider.startsWith("Gemini")} />} />
+    <SectionTitle eyebrow="Step 5 · Review" title="Resume Customization" sub="AI rewrites emphasis only — it never invents experience, skills or history. Approve before the customized version can be used in outreach." action={<ModeTag live={!!result && !result.provider.startsWith("Demo")} />} />
     <Card className="p-4 mb-4"><div className="grid sm:grid-cols-3 gap-3 items-end">
       <div><Label>Candidate</Label><Select value={candId} onChange={(e) => { setCandId(e.target.value); setResult(null); }} className="w-full">{s.candidates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></div>
       <div><Label>Job post</Label><Select value={postId} onChange={(e) => { setPostId(e.target.value); setResult(null); }} className="w-full">{s.posts.map((p) => <option key={p.id} value={p.id}>{p.jobTitle} — {p.company}</option>)}</Select></div>
@@ -53,11 +55,14 @@ export function ResumeCustomization() {
 }
 
 function sendOutreach(s: ReturnType<typeof useApp>, o: Omit<Outreach, "id" | "message_id">, okMsg: string) {
-  const dup = s.outreach.some((x) => x.recruiter_email === o.recruiter_email && x.candidateId === o.candidateId && x.email_sent_status === "sent" && x.mode === "live");
-  if (dup) { s.setToast("Duplicate blocked — this candidate was already sent to this recruiter"); return false; }
-  if (s.settings.suppression.includes(o.recruiter_email)) { s.setToast("Suppressed address — not sent"); return false; }
+  const emailLc = o.recruiter_email.toLowerCase();
+  const dup = s.outreach.some((x) => x.recruiter_email.toLowerCase() === emailLc && x.candidateId === o.candidateId && x.email_sent_status === "sent" && x.mode === "live");
+  if (dup) { s.fail("Duplicate blocked — this candidate was already sent to this recruiter"); return false; }
+  if (s.settings.suppression.some((x) => x.toLowerCase() === emailLc)) { s.fail("Suppressed address — not sent"); return false; }
   const sentToday = s.outreach.filter((x) => x.email_sent_status === "sent" && new Date(x.timestamp).toDateString() === new Date().toDateString()).length;
-  if (o.mode === "live" && sentToday >= s.settings.dailyLimit) { s.setToast(`Daily limit (${s.settings.dailyLimit}) reached`); return false; }
+  if (o.mode === "live" && sentToday >= s.settings.dailyLimit) { s.fail(`Daily limit (${s.settings.dailyLimit}) reached`); return false; }
+  // Notify the server route (simulated in demo mode; real SMTP dispatch is server/worker-side).
+  void fetch("/api/email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: o.recruiter_email, subject: o.subject, text: o.body, approved: true, mode: o.mode }) }).catch(() => undefined);
   const rec: Outreach = { ...o, id: uid(), message_id: `<c2c-${uid()}@recruitflow.local>` };
   s.update((st) => ({ ...st, outreach: [rec, ...st.outreach], recruiters: st.recruiters.map((r) => r.recruiter_email === o.recruiter_email ? { ...r, email_sent_status: "Sent", reviewStatus: "Approved" } : r) }));
   s.log("mail", `${o.mode === "test" ? "Test email" : "Email sent"} to ${o.recruiter_name} for ${o.candidate}`);
@@ -73,27 +78,28 @@ export function Campaigns() {
   const post = s.posts.find((p) => p.id === postId);
   const email = useMemo(() => (cand && post ? genEmail(cand, post) : null), [cand, post]);
   const [approved, setApproved] = useState(false);
-  const relevantPosts = s.posts.filter((p) => isRelevant(classify(p, cand)));
+  const relevantPosts = s.posts.filter((p) => { const ov = s.reviews[p.id]; if (ov === "Rejected") return false; if (ov === "Approved") return true; return isRelevant(classify(p, cand)); });
   const send = () => {
     if (!cand || !post || !email || !approved) return;
-    sendOutreach(s, { recruiter_name: post.recruiterName, recruiter_email: post.recruiterEmail, role: post.jobTitle, post_url: post.postUrl, candidateId: cand.id, candidate: cand.name, email_sent_status: mode === "test" ? "test" : "sent", timestamp: new Date().toISOString(), subject: email.subject, body: email.body, followup_count: 0, last_followup_at: "", replied: false, mode }, mode === "test" ? "Test email recorded (not delivered live)" : "Email sent — recorded in Outreach History");
+    const ok = sendOutreach(s, { recruiter_name: post.recruiterName, recruiter_email: post.recruiterEmail, role: post.jobTitle, post_url: post.postUrl, candidateId: cand.id, candidate: cand.name, email_sent_status: mode === "test" ? "test" : "sent", timestamp: new Date().toISOString(), subject: email.subject, body: email.body, followup_count: 0, last_followup_at: "", replied: false, mode }, mode === "test" ? "Test email recorded (not delivered)" : s.settings.demoMode ? "Recorded in demo — not actually sent. Configure Gmail for live dispatch." : "Email dispatched — recorded in Outreach History");
+    if (ok) setApproved(false);
   };
   return <div>
-    <SectionTitle title="Email Campaigns" sub="Explicit approval required. Sending pauses 3s between messages (anti-throttling), caps at your daily limit, and blocks recruiter + candidate duplicates." action={<ModeTag live={mode === "live" && !s.settings.demoMode} />} />
+    <SectionTitle eyebrow="Step 6 · Contact" title="Email Campaigns" sub="Human approval required for every message. Duplicate, suppression and daily-limit guards run before anything is recorded as sent." action={<ModeTag live={mode === "live" && !s.settings.demoMode} />} />
     <div className="grid lg:grid-cols-5 gap-4">
       <Card className="p-4 lg:col-span-2 space-y-3">
         <div><Label>Candidate</Label><Select value={candId} onChange={(e) => { setCandId(e.target.value); setApproved(false); }} className="w-full">{s.candidates.map((c) => <option key={c.id} value={c.id}>{c.name} — {c.primaryTech}</option>)}</Select></div>
-        <div><Label>Opportunity (relevant only)</Label><Select value={postId} onChange={(e) => { setPostId(e.target.value); setApproved(false); }} className="w-full">{(relevantPosts.length ? relevantPosts : s.posts).map((p) => <option key={p.id} value={p.id}>{p.jobTitle} — {p.recruiterName} ({p.location})</option>)}</Select></div>
+        <div><Label>Opportunity (relevant only)</Label>{relevantPosts.length === 0 ? <p className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2">No relevant posts for this candidate. Run discovery or check Lead Filtering.</p> : <Select value={postId} onChange={(e) => { setPostId(e.target.value); setApproved(false); }} className="w-full">{relevantPosts.map((p) => <option key={p.id} value={p.id}>{p.jobTitle} — {p.recruiterName} ({p.location})</option>)}</Select>}</div>
         <div><Label>Sending mode</Label><div className="flex gap-1.5">{(["test", "live"] as const).map((m) => <button key={m} onClick={() => setMode(m)} className={`flex-1 rounded-lg border px-3 py-1.5 text-sm cursor-pointer ${mode === m ? "border-emerald-500/50 text-emerald-300 bg-emerald-500/10" : "border-line text-muted"}`}>{m === "test" ? "Test mode" : "Live mode"}</button>)}</div>
           <p className="text-xs text-muted mt-1">{mode === "test" ? "Recorded only — no SMTP delivery in demo." : s.settings.demoMode ? "Demo mode: SMTP is simulated until Gmail credentials are configured." : "Sends via Gmail SMTP (STARTTLS, 587 → SSL 465 fallback)."}</p></div>
         <div className="text-sm text-muted space-y-1">
           <div>Attachment: <span className="text-fg">{cand?.customizedText ? `${cand.resumeName.replace(/\.\w+$/, "")}_customized.txt` : cand?.resumeName}</span></div>
           <div>JD hooks: {email?.hooks.join(", ")}</div>
-          <div>Daily sent: {s.outreach.filter((o) => o.email_sent_status === "sent").length} / {s.settings.dailyLimit}</div>
+          <div>Sent today: {s.outreach.filter((o) => o.email_sent_status === "sent" && new Date(o.timestamp).toDateString() === new Date().toDateString()).length} / {s.settings.dailyLimit}</div>
         </div>
         <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={approved} onChange={(e) => setApproved(e.target.checked)} /> I approve this exact email for {post?.recruiterEmail}</label>
         <Btn className="w-full justify-center" disabled={!approved || !email} onClick={send}><Send size={15} /> {mode === "test" ? "Send test email" : "Approve & send"} ({post?.recruiterName})</Btn>
-        <Btn variant="outline" className="w-full justify-center" onClick={() => { if (cand && post && email) sendOutreach(s, { recruiter_name: post.recruiterName, recruiter_email: post.recruiterEmail, role: post.jobTitle, post_url: post.postUrl, candidateId: cand.id, candidate: cand.name, email_sent_status: "failed", timestamp: new Date().toISOString(), subject: email.subject, body: email.body, followup_count: 0, last_followup_at: "", replied: false, mode }, "Simulated failure recorded"); }}><X size={14} /> Simulate send failure</Btn>
+        {s.settings.demoMode && <Btn variant="ghost" size="sm" disabled={!approved} className="w-full justify-center" onClick={() => { if (cand && post && email) sendOutreach(s, { recruiter_name: post.recruiterName, recruiter_email: post.recruiterEmail, role: post.jobTitle, post_url: post.postUrl, candidateId: cand.id, candidate: cand.name, email_sent_status: "failed", timestamp: new Date().toISOString(), subject: email.subject, body: email.body, followup_count: 0, last_followup_at: "", replied: false, mode }, "Simulated failure recorded (demo)"); }}><X size={14} /> Simulate send failure (demo, approval required)</Btn>}
       </Card>
       <Card className="p-4 lg:col-span-3"><h3 className="text-sm font-medium mb-2">Email preview</h3>
         {email && post ? <div className="space-y-2 text-sm">
@@ -133,13 +139,15 @@ export function History() {
 export function Followups() {
   const s = useApp();
   const [preview, setPreview] = useState<Outreach | null>(null);
-  const eligible = s.outreach.filter((o) => followupEligible(o, s.settings.followupDays));
-  const upcoming = s.outreach.filter((o) => o.email_sent_status === "sent" && o.mode === "live" && !o.replied && o.followup_count === 0 && !followupEligible(o, s.settings.followupDays));
+  const eligibleOpts = (o: Outreach) => ({ suppression: s.settings.suppression, candidateStatus: s.candidates.find((c) => c.id === o.candidateId)?.status });
+  const eligible = s.outreach.filter((o) => followupEligible(o, s.settings.followupDays, eligibleOpts(o)));
+  const upcoming = s.outreach.filter((o) => o.email_sent_status === "sent" && o.mode === "live" && !o.replied && o.followup_count === 0 && !followupEligible(o, s.settings.followupDays, eligibleOpts(o)));
   const done = s.outreach.filter((o) => o.followup_count > 0);
   const sendFu = (o: Outreach) => {
+    if (!followupEligible(o, s.settings.followupDays, eligibleOpts(o))) { s.fail("No longer eligible (replied, suppressed, candidate paused, or already followed up)"); setPreview(null); return; }
     s.update((st) => ({ ...st, outreach: st.outreach.map((x) => x.id === o.id ? { ...x, followup_count: x.followup_count + 1, last_followup_at: new Date().toISOString() } : x) }));
-    s.log("followup", `Follow-up sent to ${o.recruiter_name} (threaded)`);
-    s.setToast("Threaded follow-up sent — Re: subject, In-Reply-To set"); setPreview(null);
+    s.log("followup", `Follow-up ${s.settings.demoMode ? "recorded (demo)" : "sent"} to ${o.recruiter_name} (threaded)`);
+    s.setToast(s.settings.demoMode ? "Follow-up recorded in demo — not actually sent" : "Threaded follow-up sent — Re: subject, In-Reply-To set"); setPreview(null);
   };
   const Row = ({ o, kind }: { o: Outreach; kind: string }) => <tr><td className={td}><div className="font-medium">{o.recruiter_name}</div><div className="text-xs text-muted">{o.candidate} · {o.role}</div></td>
     <td className={td}>{fmtDate(o.timestamp)}<div className="text-xs text-muted">{rel(o.timestamp)} ago</div></td>

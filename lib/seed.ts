@@ -59,6 +59,7 @@ export function seedState(): State {
       { id: "a4", kind: "discover", text: "12 posts discovered in last-24h simulated run", at: h(2) },
       { id: "a5", kind: "extract", text: "11 recruiter emails extracted", at: h(2) },
     ],
+    reviews: {},
     settings: { linkedinConnected: true, linkedinLastLogin: h(26), gmailConnected: true, gmailLastSync: h(3), aiProvider: "Demo (mock)", dailyLimit: 25, followupDays: 7, suppression: ["unsubscribe@badlist.example"], senderEmail: "outreach@recruitflow.example", demoMode: true },
   };
 }

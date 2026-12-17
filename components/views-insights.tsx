@@ -14,14 +14,15 @@ export function Analytics() {
   const posts = s.posts;
   const relevant = posts.filter((p) => isRelevant(classify(p)));
   const rejected = posts.length - relevant.length;
-  const sent = s.outreach.filter((o) => o.email_sent_status === "sent");
-  const failed = s.outreach.filter((o) => o.email_sent_status === "failed");
-  const replies = s.outreach.filter((o) => o.replied).length;
-  const followups = s.outreach.reduce((n, o) => n + o.followup_count, 0);
+  const scoped = cand === "All" ? s.outreach : s.outreach.filter((o) => o.candidate === cand);
+  const sent = scoped.filter((o) => o.email_sent_status === "sent");
+  const failed = scoped.filter((o) => o.email_sent_status === "failed");
+  const replies = scoped.filter((o) => o.replied).length;
+  const followups = scoped.reduce((n, o) => n + o.followup_count, 0);
   const byCand = countBy(s.outreach.map((o) => o.candidate));
   const tech = countBy(posts.flatMap((p) => p.technologies)).slice(0, 8);
   const states = countBy(posts.map((p) => p.state || p.country)).slice(0, 8);
-  const trend = useMemo(() => Array.from({ length: 7 }, (_, i) => { const day = new Date(Date.now() - (6 - i) * 86400_000); const same = (iso: string) => new Date(iso).toDateString() === day.toDateString(); const sentD = sent.filter((o) => same(o.timestamp)).length; const repD = s.outreach.filter((o) => o.replied && same(o.timestamp)).length; return { label: day.toLocaleDateString(undefined, { weekday: "short" }), Discovered: posts.filter((p) => same(p.discoveredAt)).length, Sent: sentD, rate: sentD ? Math.round((repD / sentD) * 100) : 0 }; }), [posts, sent, s.outreach]);
+  const trend = useMemo(() => Array.from({ length: 7 }, (_, i) => { const day = new Date(Date.now() - (6 - i) * 86400_000); const same = (iso: string) => new Date(iso).toDateString() === day.toDateString(); const sentD = sent.filter((o) => same(o.timestamp)).length; const repD = sent.filter((o) => o.replied && same(o.timestamp)).length; return { label: day.toLocaleDateString(undefined, { weekday: "short" }), Discovered: posts.filter((p) => same(p.discoveredAt)).length, Sent: sentD, rate: sentD ? Math.round((repD / sentD) * 100) : 0 }; }), [posts, sent]);
   const metrics = [
     { l: "Opportunities discovered", v: posts.length }, { l: "Relevant", v: relevant.length }, { l: "Rejected posts", v: rejected },
     { l: "Recruiter contacts extracted", v: s.recruiters.length }, { l: "Emails sent", v: sent.length }, { l: "Failed emails", v: failed.length },
@@ -29,14 +30,15 @@ export function Analytics() {
     { l: "Response rate", v: `${sent.length ? Math.round((replies / sent.length) * 100) : 0}%` },
   ];
   const htmlReport = () => {
-    const rows = metrics.map((m) => `<tr><td>${m.l}</td><td>${m.v}</td></tr>`).join("");
-    const candRows = byCand.map((c) => `<tr><td>${c.label}</td><td>${c.value}</td></tr>`).join("");
-    download("recruitflow-analytics.html", `<!doctype html><title>C2C RecruitFlow Analytics</title><style>body{font-family:system-ui;background:#0b0e11;color:#e8edf2;padding:32px}table{border-collapse:collapse;margin:16px 0}td,th{border:1px solid #232b33;padding:8px 14px}h1{color:#10b981}</style><h1>C2C RecruitFlow — Analytics Report</h1><p>Generated ${new Date().toLocaleString()} · Demo/simulated data unless live integrations configured.</p><h2>Pipeline metrics</h2><table>${rows}</table><h2>Outreach by candidate</h2><table>${candRows}</table><h2>By technology</h2><p>${tech.map((t) => `${t.label}: ${t.value}`).join(" · ")}</p><h2>By US state</h2><p>${states.map((t) => `${t.label}: ${t.value}`).join(" · ")}</p>`, "text/html");
+    const esc = (v: unknown) => String(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+    const rows = metrics.map((m) => `<tr><td>${esc(m.l)}</td><td>${esc(m.v)}</td></tr>`).join("");
+    const candRows = byCand.map((c) => `<tr><td>${esc(c.label)}</td><td>${c.value}</td></tr>`).join("");
+    download("recruitflow-analytics.html", `<!doctype html><title>C2C RecruitFlow Analytics</title><style>body{font-family:system-ui;background:#0b0e11;color:#e8edf2;padding:32px}table{border-collapse:collapse;margin:16px 0}td,th{border:1px solid #232b33;padding:8px 14px}h1{color:#10b981}</style><h1>C2C RecruitFlow — Analytics Report</h1><p>Generated ${esc(new Date().toLocaleString())} · Demo/simulated data unless live integrations configured.</p><h2>Pipeline metrics</h2><table>${rows}</table><h2>Outreach by candidate</h2><table>${candRows}</table><h2>By technology</h2><p>${tech.map((t) => `${esc(t.label)}: ${t.value}`).join(" · ")}</p><h2>By US state</h2><p>${states.map((t) => `${esc(t.label)}: ${t.value}`).join(" · ")}</p>`, "text/html");
   };
   const csvReport = () => download("analytics.csv", toCsv(metrics.map((m) => ({ metric: m.l, value: m.v }))), "text/csv");
   return <div className="print:text-black">
     <SectionTitle title="Analytics & Reports" sub="Derived live from current workspace state (demo seed + your actions)." action={<div className="flex gap-2"><Select value={cand} onChange={(e) => setCand(e.target.value)}><option>All</option>{s.candidates.map((c) => <option key={c.id}>{c.name}</option>)}</Select><Btn variant="outline" onClick={csvReport}><Download size={14} /> CSV</Btn><Btn variant="outline" onClick={() => window.print()}><Printer size={14} /> Print</Btn><Btn onClick={htmlReport}><Download size={14} /> HTML report</Btn></div>} />
-    {cand !== "All" && <p className="text-sm text-emerald-300 mb-3">Candidate filter: {cand} — {s.outreach.filter((o) => o.candidate === cand).length} outreach record(s), {s.outreach.filter((o) => o.candidate === cand && o.replied).length} replies.</p>}
+    {cand !== "All" && <p className="text-sm text-success mb-3">Showing outreach metrics for {cand} ({scoped.length} record(s), {replies} replies). Discovery counts remain workspace-wide.</p>}
     <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-4">{metrics.map((m) => <Card key={m.l} className="p-4 print:border-neutral-300"><div className="text-xs text-muted">{m.l}</div><div className="text-2xl font-semibold mt-1">{m.v}</div></Card>)}</div>
     <div className="grid lg:grid-cols-2 gap-4">
       <Card className="p-4"><h3 className="text-sm font-medium mb-2">Discovery & sends (7 days)</h3><AreaTrend data={trend} k1="Discovered" k2="Sent" /></Card>
@@ -115,8 +117,8 @@ export function SettingsView() {
           <div><Label>Follow-up interval (days)</Label><Input type="number" min={1} value={st.followupDays} onChange={(e) => patch({ followupDays: Math.max(1, Number(e.target.value) || 7) })} /></div>
         </div>
         <div><Label>Suppression list</Label><div className="flex flex-wrap gap-1.5 mb-2">{st.suppression.map((x) => <button key={x} title="Remove" onClick={() => patch({ suppression: st.suppression.filter((y) => y !== x) })} className="text-xs rounded-full border border-line px-2 py-1 text-muted hover:text-red-300 cursor-pointer font-mono">{x} ×</button>)}{st.suppression.length === 0 && <span className="text-xs text-muted">Empty</span>}</div>
-          <div className="flex gap-2"><Input placeholder="email@domain.com" value={sup} onChange={(e) => setSup(e.target.value)} /><Btn variant="outline" onClick={() => { if (sup.includes("@")) { patch({ suppression: [...st.suppression, sup.trim().toLowerCase()] }); setSup(""); } else s.setToast("Enter a valid email"); }}>Add</Btn></div></div>
-        <div className="pt-1"><Btn variant="danger" onClick={() => s.reset()}>Reset demo data</Btn><p className="text-xs text-muted mt-1.5">Restores seed candidates, posts, recruiters and outreach. Stored locally in your browser (localStorage).</p></div>
+          <div className="flex gap-2"><Input placeholder="email@domain.com" value={sup} onChange={(e) => setSup(e.target.value)} /><Btn variant="outline" onClick={() => { if (sup.includes("@")) { patch({ suppression: [...st.suppression, sup.trim().toLowerCase()] }); setSup(""); } else s.fail("Enter a valid email"); }}>Add</Btn></div></div>
+        <div className="pt-1"><Btn variant="danger" onClick={() => { if (window.confirm("Reset all demo data? Candidates, posts, recruiters, outreach and settings will be restored to the seed.")) s.reset(); }}>Reset demo data</Btn><p className="text-xs text-muted mt-1.5">Restores seed candidates, posts, recruiters and outreach. Stored locally in your browser (localStorage).</p></div>
         <div className="text-xs text-muted flex gap-1.5"><CheckCircle2 size={14} className="text-accent shrink-0 mt-0.5" /> Workspace persisted locally · No passwords, cookies or API keys stored client-side.</div>
       </Card>
     </div>

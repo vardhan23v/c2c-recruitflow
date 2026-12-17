@@ -2,7 +2,7 @@
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 const tip = { contentStyle: { background: "#171d23", border: "1px solid #232b33", borderRadius: 10, fontSize: 12 }, labelStyle: { color: "#e8edf2" }, itemStyle: { color: "#a7f3d0" } };
 const ax = { tick: { fill: "#8b98a5", fontSize: 11 }, axisLine: false, tickLine: false } as const;
-const COLORS = ["#10b981", "#2dd4bf", "#38bdf8", "#f59e0b", "#a78bfa", "#f472b6", "#94a3b8"];
+const COLORS = ["#10b981", "#2dd4bf", "#38bdf8", "#f59e0b", "#94a3b8"];
 
 export function AreaTrend({ data, k1, k2 }: { data: Record<string, unknown>[]; k1: string; k2?: string }) {
   return <ResponsiveContainer width="100%" height={230}><AreaChart data={data} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
@@ -19,6 +19,8 @@ export function Bars({ data, k = "value", color = "#10b981" }: { data: { label: 
   </BarChart></ResponsiveContainer>;
 }
 export function Donut({ data }: { data: { label: string; value: number }[] }) {
+  const total = data.reduce((n, d) => n + d.value, 0);
+  if (!total) return <div className="h-[230px] flex items-center justify-center text-sm text-muted" role="img" aria-label="No data">No data</div>;
   return <ResponsiveContainer width="100%" height={230}><PieChart>
     <Tooltip {...tip} /><Pie data={data} dataKey="value" nameKey="label" innerRadius={58} outerRadius={88} paddingAngle={2} stroke="#12161a">
       {data.map((_, idx) => <Cell key={idx} fill={COLORS[idx % COLORS.length]} />)}

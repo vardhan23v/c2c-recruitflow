@@ -35,5 +35,7 @@ export interface Settings {
 export interface State {
   candidates: Candidate[]; posts: JobPost[]; recruiters: Recruiter[];
   outreach: Outreach[]; replies: Reply[]; activity: Activity[]; settings: Settings;
+  /** Persisted manual-review overrides keyed by post id: "Approved" | "Rejected". */
+  reviews: Record<string, string>;
 }
 export type View = "overview" | "candidates" | "linkedin" | "discovery" | "recruiters" | "filtering" | "resume" | "campaigns" | "history" | "followups" | "replies" | "analytics" | "settings";

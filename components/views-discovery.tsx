@@ -21,8 +21,9 @@ export function Discovery() {
     const kwOk = !kw || `${p.jobTitle} ${p.description} ${p.contractType}`.toLowerCase().includes(kw.split(" ").slice(0, 2).join(" ").toLowerCase()) || p.jobTitle.toLowerCase().includes(kw);
     const stOk = stateFilter === "All US" ? p.country === "United States" : p.state === stateFilter;
     const ageOk = hours === "all" || (Date.now() - +new Date(p.publishedAt)) / 3600_000 <= Number(hours);
-    return kwOk && stOk && ageOk;
-  }).sort((a, b) => +new Date(b.p.publishedAt) - +new Date(a.p.publishedAt)), [s.posts, keyword, stateFilter, hours, candidate]);
+    const qOk = !s.search || `${p.jobTitle} ${p.company} ${p.location} ${p.recruiterEmail}`.toLowerCase().includes(s.search.toLowerCase());
+    return kwOk && stOk && ageOk && qOk;
+  }).sort((a, b) => +new Date(b.p.publishedAt) - +new Date(a.p.publishedAt)), [s.posts, keyword, stateFilter, hours, candidate, s.search]);
   const run = () => { setRunnable(true); s.log("discover", `Discovery run — “${keyword}”, US, last ${hours === "all" ? "7 days" : hours + "h"} (simulated)`); s.setToast(`Discovery complete: ${rows.length} posts in window (simulated LinkedIn data)`); };
   const importPost = (p: JobPost) => {
     if (s.recruiters.some((r) => r.recruiter_email === p.recruiterEmail && r.post_url === p.postUrl)) { s.setToast("Already in recruiter database"); return; }
@@ -31,7 +32,7 @@ export function Discovery() {
     s.log("extract", `Recruiter extracted — ${p.recruiterName} (${p.recruiterEmail})`); s.setToast("Recruiter added to database");
   };
   return <div>
-    <SectionTitle title="Job Discovery" sub="Simulated LinkedIn search — connect LinkedIn for live authorized runs. US-only, last-24h by default." action={<ModeTag />} />
+    <SectionTitle eyebrow="Step 1 · Discover" title="Job Discovery" sub="Simulated LinkedIn search — connect LinkedIn for live authorized runs. US-only, last-24h by default." action={<ModeTag />} />
     <Card className="p-4 mb-4"><div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
       <div><Label>Primary role / keyword</Label><Select value={keyword} onChange={(e) => setKeyword(e.target.value)} className="w-full">{KEYWORDS.map((k) => <option key={k}>{k}</option>)}</Select></div>
       <div><Label>Match against candidate</Label><Select value={candidateId} onChange={(e) => setCandidateId(e.target.value)} className="w-full">{s.candidates.map((c) => <option key={c.id} value={c.id}>{c.name} — {c.targetRoles[0]}</option>)}</Select></div>
@@ -65,10 +66,10 @@ export function Filtering() {
   const s = useApp();
   const [candId, setCandId] = useState(s.candidates[0]?.id ?? "");
   const cand = s.candidates.find((c) => c.id === candId);
-  const [review, setReview] = useState<Record<string, string>>({});
+  const review = s.reviews;
   const rows = s.posts.map((p) => ({ p, c: classify(p, cand) }));
   return <div>
-    <SectionTitle title="Lead Filtering" sub="Every discovered post is scored — nothing is claimed verified. Bench-marketing, non-US and role-mismatch posts are rejected with reasons. Manual review overrides the machine verdict." action={<Select value={candId} onChange={(e) => setCandId(e.target.value)}>{s.candidates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>} />
+    <SectionTitle eyebrow="Step 2 · Filter" title="Lead Filtering" sub="Every discovered post is scored — nothing is claimed verified. Bench-marketing, non-US and role-mismatch posts are rejected with reasons. Manual review overrides persist and gate Campaigns." action={<Select aria-label="Candidate for scoring" value={candId} onChange={(e) => setCandId(e.target.value)}>{s.candidates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>} />
     <Card className="overflow-x-auto"><table className="w-full min-w-[820px]"><thead><tr><th className={th}>Post</th><th className={th}>Location</th><th className={th}>Category</th><th className={th}>Match</th><th className={th}>Verdict / reason</th><th className={th}>Manual review</th></tr></thead>
       <tbody>{rows.map(({ p, c }) => { const key = p.id; const ok = review[key] ? review[key] === "Approved" : isRelevant(c); return <tr key={p.id}>
         <td className={td}><div className="font-medium">{p.jobTitle}</div><div className="text-xs text-muted">{p.recruiterName} · {p.recruiterEmail}</div></td>
@@ -76,8 +77,8 @@ export function Filtering() {
         <td className={td}><Badge>{c.category}</Badge></td>
         <td className={td}><div className="flex items-center gap-2"><div className="w-16 h-1.5 rounded bg-surface2"><div className="h-full rounded bg-accent" style={{ width: `${c.score}%` }} /></div>{c.score}%</div></td>
         <td className={td}>{ok ? <Badge tone="green">Relevant</Badge> : <Badge tone="red">Rejected</Badge>}<div className="text-xs text-muted mt-1">{c.reasons.join(" · ") || "Passes US + role + bench rules"}</div></td>
-        <td className={td}><Select value={review[key] ?? ""} onChange={(e) => { setReview({ ...review, [key]: e.target.value }); if (e.target.value) s.setToast(`Manual review: ${e.target.value} — ${p.jobTitle}`); }}><option value="">Auto</option><option>Approved</option><option>Rejected</option></Select></td>
-      </tr>; })}</tbody></table></Card>
+        <td className={td}><Select aria-label={`Manual review for ${p.jobTitle}`} value={review[key] ?? ""} onChange={(e) => { const v = e.target.value; s.update((st) => ({ ...st, reviews: { ...st.reviews, [key]: v } })); if (v) s.setToast(`Manual review saved: ${v} — ${p.jobTitle}`); }}><option value="">Auto</option><option>Approved</option><option>Rejected</option></Select></td>
+      </tr>; })}{rows.length === 0 && <tr><td colSpan={6}><Empty title="No posts yet" text="Run discovery first — scored posts will appear here for review." /></td></tr>}</tbody></table></Card>
     <p className="text-xs text-muted mt-3 flex gap-1.5"><ShieldCheck size={14} className="shrink-0 mt-0.5" /> Rules (from spec): reject non-US indicators (Pune, Noida, Hyderabad, Canada…), reject bench phrases (“on my bench”, “marketing my consultant”, “candidate available”), reject domain mismatch vs candidate target roles. Staleness &gt;24h is flagged.</p>
   </div>;
 }
@@ -96,7 +97,8 @@ export function Recruiters() {
   const importCsv = (f: File | undefined) => {
     if (!f) return; f.text().then((t) => {
       const parsed = parseCsv(t); let added = 0;
-      const recs = parsed.filter((r) => r.recruiter_email).map((r) => ({ id: uid(), postId: "", recruiter_name: r.recruiter_name || "Imported", recruiter_email: r.recruiter_email, role: r.role || "Java Developer", post_url: r.post_url || "", job_description: r.job_description || "", email_sent_status: ((r.email_sent_status || "Pending") as RecruiterStatus), timestamp: r.timestamp || new Date().toISOString(), linkedinProfile: "", company: r.company || "", location: r.location || "", emailValid: true, matchedCandidate: "", relevanceScore: 0, reviewStatus: "Pending review" as const }));
+      const allowed: RecruiterStatus[] = ["Pending", "Sent", "Failed", "Mismatched role", "Replied"];
+      const recs = parsed.filter((r) => r.recruiter_email).map((r) => ({ id: uid(), postId: "", recruiter_name: r.recruiter_name || "Imported", recruiter_email: r.recruiter_email, role: r.role || "Java Developer", post_url: r.post_url || "", job_description: r.job_description || "", email_sent_status: (allowed.includes(r.email_sent_status as RecruiterStatus) ? r.email_sent_status : "Pending") as RecruiterStatus, timestamp: r.timestamp || new Date().toISOString(), linkedinProfile: "", company: r.company || "", location: r.location || "", emailValid: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.recruiter_email), matchedCandidate: "", relevanceScore: 0, reviewStatus: "Pending review" as const }));
       s.update((st) => { const fresh = recs.filter((r) => !st.recruiters.some((x) => x.recruiter_email === r.recruiter_email && x.post_url === r.post_url)); added = fresh.length; return { ...st, recruiters: [...fresh, ...st.recruiters] }; });
       setTimeout(() => s.setToast(`CSV import: ${added} new recruiter(s), duplicates skipped`), 50);
     });

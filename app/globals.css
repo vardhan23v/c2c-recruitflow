@@ -2,8 +2,11 @@
 
 @theme inline {
   --color-bg: #0b0e11; --color-surface: #12161a; --color-surface2: #171d23;
-  --color-line: #232b33; --color-fg: #e8edf2; --color-muted: #8b98a5;
+  --color-line: #232b33; --color-line-strong: #5b6b7c;
+  --color-fg: #e8edf2; --color-muted: #9aa7b4;
   --color-accent: #10b981; --color-accent2: #2dd4bf;
+  --color-success: #34d399; --color-warning: #f59e0b; --color-danger: #f87171; --color-info: #38bdf8;
+  --color-chart-1: #10b981; --color-chart-2: #2dd4bf; --color-chart-3: #38bdf8; --color-chart-4: #f59e0b; --color-chart-5: #94a3b8;
   --font-sans: var(--font-geist-sans); --font-mono: var(--font-geist-mono);
 }
 html { color-scheme: dark; }
@@ -14,3 +17,4 @@ body { background: var(--color-bg); color: var(--color-fg); font-family: var(--f
 input, select, textarea { color-scheme: dark; }
 :focus-visible { outline: 2px solid #10b981; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media print { aside, header { display: none !important; } body { background: #fff; } }

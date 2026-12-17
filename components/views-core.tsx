@@ -8,7 +8,7 @@ import { useApp, fmtDate, rel } from "@/lib/store";
 import { classify, isRelevant, uid } from "@/lib/services";
 import type { Candidate } from "@/lib/types";
 import { AreaTrend, Bars, Donut } from "./Charts";
-import { Badge, Btn, Card, Input, Label, Modal, SectionTitle, Select, statusTone } from "./ui";
+import { Badge, Btn, Card, Empty, Input, Label, Modal, SectionTitle, Select, statusTone } from "./ui";
 
 const countBy = (arr: string[]) => { const m = new Map<string, number>(); arr.forEach((x) => m.set(x, (m.get(x) ?? 0) + 1)); return [...m].map(([label, value]) => ({ label, value })); };
 
@@ -75,16 +75,18 @@ export function Candidates() {
   };
   const onFile = (c: Candidate, f: File | undefined) => {
     if (!f) return;
-    if (!/\.(pdf|docx|txt|md)$/i.test(f.name)) { s.setToast("Only PDF / DOCX / TXT resumes accepted"); return; }
-    if (f.size > 5 * 1024 * 1024) { s.setToast("Resume exceeds 5 MB limit"); return; }
+    if (!/\.(pdf|docx|txt|md)$/i.test(f.name)) { s.fail("Only PDF / DOCX / TXT resumes accepted"); return; }
+    if (f.size > 5 * 1024 * 1024) { s.fail("Resume exceeds 5 MB limit"); return; }
     const reader = new FileReader();
-    reader.onload = () => { const text = /\.(txt|md)$/i.test(f.name) && typeof reader.result === "string" ? reader.result : c.resumeText; s.update((st) => ({ ...st, candidates: st.candidates.map((x) => x.id === c.id ? { ...x, resumeName: f.name, resumeText: text } : x) })); s.setToast(`Resume attached: ${f.name}`); };
+    reader.onerror = () => s.fail("Could not read that file — try again");
+    reader.onload = () => { const text = /\.(txt|md)$/i.test(f.name) && typeof reader.result === "string" ? reader.result : c.resumeText; s.update((st) => ({ ...st, candidates: st.candidates.map((x) => x.id === c.id ? { ...x, resumeName: f.name, resumeText: text, customizedText: undefined } : x) })); s.setToast(/\.(txt|md)$/i.test(f.name) ? `Resume attached: ${f.name}` : `File recorded: ${f.name} (PDF/DOCX text extraction happens in the live pipeline — previous text kept)`); };
     reader.readAsText(f);
   };
   return <div>
-    <SectionTitle title="Candidates" sub={`${s.candidates.length} registered client candidates. Resumes are versioned per candidate.`} action={<Btn onClick={() => open("new")}><Plus size={15} /> Add candidate</Btn>} />
+    <SectionTitle eyebrow="Pipeline input" title="Candidates" sub={`${s.candidates.length} registered client candidates. Each keeps one resume plus the latest approved customization.`} action={<Btn onClick={() => open("new")}><Plus size={15} /> Add candidate</Btn>} />
     <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-      {s.candidates.map((c) => {
+      {s.candidates.filter((c) => !s.search || `${c.name} ${c.email} ${c.primaryTech} ${c.location}`.toLowerCase().includes(s.search.toLowerCase())).length === 0 && <Card className="md:col-span-2 xl:col-span-3"><Empty title="No candidates match" text={s.search ? "Clear the top search to see all candidates." : "Add your first candidate to start matching."} action={!s.search && <Btn onClick={() => open("new")}><Plus size={14} /> Add candidate</Btn>} /></Card>}
+      {s.candidates.filter((c) => !s.search || `${c.name} ${c.email} ${c.primaryTech} ${c.location}`.toLowerCase().includes(s.search.toLowerCase())).map((c) => {
         const hist = s.outreach.filter((o) => o.candidateId === c.id);
         return <Card key={c.id} className="p-4">
           <div className="flex justify-between"><div><div className="font-semibold">{c.name}</div><div className="text-xs text-muted">{c.email} · {c.location}</div></div><Badge tone={statusTone(c.status)}>{c.status}</Badge></div>
@@ -99,9 +101,9 @@ export function Candidates() {
             <Btn variant="outline" onClick={() => open(c)}><Pencil size={13} /> Edit</Btn>
             <Btn variant="outline" onClick={() => { const b = new Blob([c.customizedText ?? c.resumeText], { type: "text/plain" }); const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = c.resumeName.replace(/\.\w+$/, "") + (c.customizedText ? "_customized.txt" : ".txt"); a.click(); }}><Download size={13} /> Resume</Btn>
             <label className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm border border-line hover:bg-surface2 cursor-pointer"><Upload size={13} /> Replace<input type="file" accept=".pdf,.docx,.txt,.md" className="hidden" onChange={(e) => onFile(c, e.target.files?.[0])} /></label>
-            <Btn variant="danger" onClick={() => { s.update((st) => ({ ...st, candidates: st.candidates.filter((x) => x.id !== c.id) })); s.setToast(`Removed ${c.name}`); }}><Trash2 size={13} /></Btn>
+            <Btn variant="danger" aria-label={`Delete ${c.name}`} onClick={() => { if (window.confirm(`Delete ${c.name}? Their outreach history will remain but references will break.`)) { s.update((st) => ({ ...st, candidates: st.candidates.filter((x) => x.id !== c.id) })); s.setToast(`Removed ${c.name}`); } }}><Trash2 size={13} /></Btn>
           </div>
-          <a className="text-xs text-accent hover:underline block mt-2" href={c.linkedin} target="_blank" rel="noreferrer">LinkedIn profile ↗</a>
+          {c.linkedin.startsWith("http") && <a className="text-xs text-accent hover:underline block mt-2" href={c.linkedin} target="_blank" rel="noreferrer">LinkedIn profile ↗</a>}
         </Card>;
       })}
     </div>
